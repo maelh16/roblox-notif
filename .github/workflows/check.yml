@@ -1,0 +1,41 @@
+name: roblox-ami
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: statut.txt
+          key: statut-${{ github.run_id }}
+          restore-keys: statut-
+      - name: Verifier
+        env:
+          PSEUDO: ${{ secrets.PSEUDO }}
+          SUJET: ${{ secrets.SUJET }}
+        shell: python
+        run: |
+          import json, os, urllib.request
+          P, S = os.environ["PSEUDO"], os.environ["SUJET"]
+          def req(url, data):
+              r = urllib.request.Request(url, json.dumps(data).encode(), {"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"})
+              return json.loads(urllib.request.urlopen(r, timeout=15).read())
+          def notif(t):
+              urllib.request.urlopen(urllib.request.Request("https://ntfy.sh/" + S, t.encode(), {"Title": "Roblox"}), timeout=15)
+          uid = req("https://users.roblox.com/v1/usernames/users", {"usernames": [P]})["data"][0]["id"]
+          p = req("https://presence.roblox.com/v1/presence/users", {"userIds": [uid]})["userPresences"][0]
+          s = p["userPresenceType"]
+          if os.path.exists("statut.txt"):
+              if s > 0 and open("statut.txt").read().strip() == "0":
+                  lieu = p.get("lastLocation")
+                  notif(P + (" joue à " + lieu if s == 2 and lieu else " est en ligne"))
+          else:
+              notif("Surveillance de " + P + " activée")
+          open("statut.txt", "w").write(str(s))
+      - uses: actions/cache/save@v4
+        with:
+          path: statut.txt
+          key: statut-${{ github.run_id }}-${{ github.run_attempt }}
